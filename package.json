@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "test": "vitest run",
+    "deploy": "npm run build && npx --yes gh-pages -d dist",
     "lint": "oxlint",
     "preview": "vite preview"
   },
