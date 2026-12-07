@@ -2,13 +2,74 @@ import React, { useMemo, useState } from 'react';
 import { BookOpen, CheckCircle2, Play, Sparkles, Volume2 } from 'lucide-react';
 import { CURRICULUM_LESSONS, type CurriculumLesson, type LessonExample } from '../data/curriculum';
 import { pianoAudio } from '../lib/audio';
-import { buildChord, type VoicedNote } from '../lib/harmony';
+import {
+  buildChord,
+  CHROMATIC_KEYS,
+  CIRCLE_OF_FIFTHS,
+  getChordSymbol,
+  noteNameToPitchClass,
+  shouldPreferFlat,
+  transposeNote,
+  type NoteName,
+  type VoicedNote,
+} from '../lib/harmony';
 import { PianoKeyboard } from './PianoKeyboard';
 
 interface CurriculumViewProps {
   completedLessons: string[];
   onToggleComplete: (lessonId: string) => void;
   onStartDrill: (preset: CurriculumLesson['drillPreset']) => void;
+}
+
+interface TransposedExample extends LessonExample {
+  displayLabel: string;
+  symbol: string;
+  notes: VoicedNote[];
+}
+
+function transposeLessonExample(ex: LessonExample, studyKey: NoteName): TransposedExample {
+  const shift = noteNameToPitchClass(studyKey);
+  const preferFlat = shouldPreferFlat(studyKey);
+
+  const root = shift === 0 ? ex.root : transposeNote(ex.root, shift, preferFlat);
+  const bassNote = ex.bassNote
+    ? shift === 0
+      ? ex.bassNote
+      : transposeNote(ex.bassNote, shift, preferFlat)
+    : undefined;
+
+  const symbol = getChordSymbol(root, ex.quality, bassNote);
+  const notes = buildChord(root, ex.quality, {
+    octave: 4,
+    inversion: ex.inversion ?? 0,
+    voicing: ex.voicing ?? 'close',
+    bassNote,
+  });
+
+  // Preserve helpful suffix/prefix context from the original label while updating the chord symbol
+  let displayLabel = symbol;
+  const origSymbol = getChordSymbol(ex.root, ex.quality, ex.bassNote);
+  if (ex.label.includes('(')) {
+    const parenIdx = ex.label.indexOf('(');
+    const prefix = ex.label.slice(0, parenIdx).trim();
+    const suffix = ex.label.slice(parenIdx);
+    if (prefix === origSymbol || prefix === ex.root || prefix.startsWith('C')) {
+      displayLabel = `${symbol} ${suffix}`;
+    } else if (/^(I|ii|iii|IV|V|vi|vii)/i.test(prefix)) {
+      displayLabel = `${prefix} (${symbol})`;
+    } else {
+      displayLabel = `${symbol} ${suffix}`;
+    }
+  }
+
+  return {
+    ...ex,
+    root,
+    bassNote,
+    symbol,
+    displayLabel,
+    notes,
+  };
 }
 
 export const CurriculumView: React.FC<CurriculumViewProps> = ({
@@ -18,38 +79,39 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({
 }) => {
   const [activeLessonId, setActiveLessonId] = useState<string>(CURRICULUM_LESSONS[0].id);
   const [activeExampleIdx, setActiveExampleIdx] = useState<number>(0);
+  const [studyKey, setStudyKey] = useState<NoteName>('C');
 
   const lesson = useMemo(
     () => CURRICULUM_LESSONS.find((l) => l.id === activeLessonId) ?? CURRICULUM_LESSONS[0],
     [activeLessonId],
   );
 
-  const activeExample: LessonExample = lesson.examples[activeExampleIdx] ?? lesson.examples[0];
+  const transposedExamples: TransposedExample[] = useMemo(
+    () => lesson.examples.map((ex) => transposeLessonExample(ex, studyKey)),
+    [lesson.examples, studyKey],
+  );
 
-  const highlightedNotes: VoicedNote[] = useMemo(() => {
-    return buildChord(activeExample.root, activeExample.quality, {
-      octave: 4,
-      inversion: activeExample.inversion ?? 0,
-      voicing: activeExample.voicing ?? 'close',
-      bassNote: activeExample.bassNote,
-    });
-  }, [activeExample]);
+  const activeExample = transposedExamples[activeExampleIdx] ?? transposedExamples[0];
 
   const handleSelectLesson = (id: string) => {
     setActiveLessonId(id);
     setActiveExampleIdx(0);
   };
 
-  const handlePlayExample = (ex: LessonExample, idx: number, arpeggioMs = 30) => {
-    setActiveExampleIdx(idx);
-    const notes = buildChord(ex.root, ex.quality, {
-      octave: 4,
-      inversion: ex.inversion ?? 0,
-      voicing: ex.voicing ?? 'close',
-      bassNote: ex.bassNote,
-    });
+  const handleSelectKey = (nextKey: NoteName) => {
+    setStudyKey(nextKey);
+    const ex = lesson.examples[activeExampleIdx] ?? lesson.examples[0];
+    const transposed = transposeLessonExample(ex, nextKey);
     pianoAudio.playChord(
-      notes.map((n) => n.midi),
+      transposed.notes.map((n) => n.midi),
+      { arpeggioMs: 30, durationSec: 1.9 },
+    );
+  };
+
+  const handlePlayExample = (ex: TransposedExample, idx: number, arpeggioMs = 30) => {
+    setActiveExampleIdx(idx);
+    pianoAudio.playChord(
+      ex.notes.map((n) => n.midi),
       { arpeggioMs, durationSec: 2.1 },
     );
   };
@@ -123,6 +185,40 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({
 
           <p className="mt-4 leading-relaxed text-slate-300">{lesson.summary}</p>
 
+          {/* 12-Key Study Root Selector */}
+          <div className="mt-5 rounded-xl border border-amber-400/30 bg-amber-400/5 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs font-semibold text-amber-300">
+                기준음(Key) 변경해서 학습하기 — 현재: <span className="text-sm font-black text-white">{studyKey}</span>
+              </div>
+              <span className="text-[11px] text-slate-400">
+                원하는 음을 누르면 아래 예제 코드와 건반이 해당 키로 자동 전조됩니다
+              </span>
+            </div>
+            <div className="mt-2.5 grid grid-cols-6 gap-1.5 sm:grid-cols-12">
+              {CHROMATIC_KEYS.map((k) => {
+                const isSelected = k === studyKey;
+                const isAccidental = k.includes('b') || k.includes('#');
+                return (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => handleSelectKey(k)}
+                    className={`rounded-lg border py-1.5 text-xs font-bold transition ${
+                      isSelected
+                        ? 'border-amber-300 bg-amber-400 text-slate-950 shadow-md shadow-amber-400/20'
+                        : isAccidental
+                          ? 'border-slate-800 bg-slate-950 text-slate-300 hover:border-slate-600'
+                          : 'border-slate-700 bg-slate-900 text-slate-100 hover:border-amber-400/50'
+                    }`}
+                  >
+                    {k}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="mt-5 rounded-xl border border-slate-800 bg-slate-950/60 p-4">
             <h3 className="text-xs font-semibold uppercase tracking-wider text-amber-300">핵심 포인트</h3>
             <ul className="mt-2.5 space-y-2 text-sm text-slate-200">
@@ -139,7 +235,7 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({
           <div className="mt-5">
             <div className="mb-2.5 flex items-center justify-between">
               <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                눌러서 소리 & 건반 확인하기
+                {studyKey} 기준 예제 눌러서 소리 & 건반 확인하기
               </h3>
               <div className="flex gap-2">
                 <button
@@ -162,11 +258,11 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({
             </div>
 
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-              {lesson.examples.map((ex, idx) => {
+              {transposedExamples.map((ex, idx) => {
                 const active = idx === activeExampleIdx;
                 return (
                   <button
-                    key={ex.label}
+                    key={`${ex.displayLabel}-${idx}`}
                     type="button"
                     onClick={() => handlePlayExample(ex, idx, 30)}
                     className={`rounded-xl border px-3 py-2.5 text-left transition-all ${
@@ -175,7 +271,10 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({
                         : 'border-slate-800 bg-slate-950/50 text-slate-300 hover:border-slate-700'
                     }`}
                   >
-                    <div className="font-bold">{ex.label}</div>
+                    <div className="font-bold">{ex.displayLabel}</div>
+                    <div className="mt-0.5 font-mono text-[11px] text-amber-300/90">
+                      {ex.notes.map((n) => n.noteName).join(' - ')}
+                    </div>
                     <div className="mt-0.5 line-clamp-2 text-[11px] text-slate-400">{ex.note}</div>
                   </button>
                 );
@@ -187,9 +286,9 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({
           <div className="mt-5 rounded-xl border border-slate-800 bg-slate-950/70 p-4">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="font-semibold text-amber-300">
-                {activeExample.label} —{' '}
+                {activeExample.displayLabel} —{' '}
                 <span className="text-slate-300">
-                  {highlightedNotes.map((n) => `${n.noteName}(${n.degree})`).join(' · ')}
+                  {activeExample.notes.map((n) => `${n.noteName}(${n.degree})`).join(' · ')}
                 </span>
               </div>
               <span className="text-slate-400">{activeExample.note}</span>
@@ -197,7 +296,7 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({
             <PianoKeyboard
               startMidi={48}
               endMidi={83}
-              highlightedNotes={highlightedNotes}
+              highlightedNotes={activeExample.notes}
               showLabels="both"
               compact
             />
@@ -209,14 +308,35 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({
               <div className="text-xs font-semibold text-sky-300">오늘의 연습 미션</div>
               <div className="mt-0.5 text-sm text-slate-100">{lesson.practiceGoal}</div>
             </div>
-            <button
-              type="button"
-              onClick={() => onStartDrill(lesson.drillPreset)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-4 py-2.5 text-sm font-bold text-slate-950 transition hover:bg-amber-300"
-            >
-              <Sparkles className="h-4 w-4" />
-              {lesson.drillPreset.label} 시작
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  onStartDrill({
+                    ...lesson.drillPreset,
+                    keys: [studyKey],
+                    label: `${studyKey}키 ${lesson.stage === 1 ? (lesson.id.includes('triad') ? '3화음' : '4화음') : '집중'} 드릴`,
+                  })
+                }
+                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-4 py-2.5 text-sm font-bold text-slate-950 transition hover:bg-amber-300"
+              >
+                <Sparkles className="h-4 w-4" />
+                {studyKey}키로 바로 드릴
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  onStartDrill({
+                    ...lesson.drillPreset,
+                    keys: CIRCLE_OF_FIFTHS,
+                    label: `12키 전체 ${lesson.id.includes('triad') ? '3화음' : lesson.id.includes('seventh') ? '4화음' : '확장'} 드릴`,
+                  })
+                }
+                className="inline-flex items-center gap-1.5 rounded-xl border border-sky-400/50 bg-sky-400/15 px-3.5 py-2.5 text-xs font-bold text-sky-200 transition hover:bg-sky-400/25"
+              >
+                12키 전체 도전
+              </button>
+            </div>
           </div>
         </div>
       </section>

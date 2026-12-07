@@ -35,10 +35,10 @@ export const CURRICULUM_LESSONS: CurriculumLesson[] = [
     stage: 1,
     stageTitle: 'Stage 1 · 기초 화성 (현재 진도)',
     badge: '현재 복습',
-    title: 'C 기준 3화음(Triads) 완벽 정리',
+    title: '3화음(Triads) 완벽 정리 (12키)',
     subtitle: 'Major · minor · aug · dim · sus4의 뼈대와 소리 색깔',
     summary:
-      '가요 반주의 가장 기본이 되는 3음 코드입니다. 근음(R)을 기준으로 3음과 5음이 반음 몇 칸 떨어져 있는지를 익히면 12키로 확장할 때도 흔들리지 않습니다.',
+      '가요 반주의 가장 기본이 되는 3음 코드입니다. C 기준으로 먼저 감을 잡은 뒤, 위에서 기준음(Key)을 D·E·F·G·A·B 등으로 바꿔가며 12키 전체로 확장해 보세요.',
     keyPoints: [
       'Major(장3화음): R - 장3도(4반음) - 완전5도(7반음) → 밝고 안정적인 소리 (C-E-G)',
       'minor(단3화음): Major에서 3음만 반음 내림(b3) → 서정적이고 차분한 소리 (C-Eb-G)',
@@ -64,10 +64,10 @@ export const CURRICULUM_LESSONS: CurriculumLesson[] = [
     stage: 1,
     stageTitle: 'Stage 1 · 기초 화성 (현재 진도)',
     badge: '현재 복습',
-    title: 'C 기준 4화음(7th Chords) 마스터',
+    title: '4화음(7th Chords) 마스터 (12키)',
     subtitle: '세련된 가요·재즈 사운드의 출발점: Maj7 · m7 · 7 · m7(b5) · dim7',
     summary:
-      '실용음악과 가요 반주에서는 3화음 위에 7음을 얹은 4화음이 기본 언어입니다. 특히 3음과 7음(가이드톤)이 코드의 분위기를 90% 결정합니다.',
+      '실용음악과 가요 반주에서는 3화음 위에 7음을 얹은 4화음이 기본 언어입니다. 기준음을 자유롭게 바꿔보며 3음과 7음(가이드톤)이 만드는 색채를 익혀보세요.',
     keyPoints: [
       'CMaj7 (장7화음): C-E-G-B — 따뜻하고 세련된 발라드·시티팝 토닉 사운드',
       'Cm7 (단7화음): C-Eb-G-Bb — 부드럽고 몽환적인 R&B·발라드 핵심 코드',

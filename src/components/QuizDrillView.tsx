@@ -4,6 +4,7 @@ import { pianoAudio } from '../lib/audio';
 import {
   buildChord,
   CHORD_DEFINITIONS,
+  CHROMATIC_KEYS,
   CIRCLE_OF_FIFTHS,
   getChordSymbol,
   matchesChord,
@@ -26,12 +27,15 @@ interface QuizDrillViewProps {
   onRecordResult: (chordId: string, isCorrect: boolean) => void;
 }
 
+const WHITE_KEYS: NoteName[] = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
+
 const PRESETS: DrillConfig[] = [
-  { label: 'C키 3화음', keys: ['C'], qualities: ['maj', 'min', 'sus4', 'aug', 'dim'] },
-  { label: 'C키 4화음 (7th)', keys: ['C'], qualities: ['maj7', 'm7', '7', 'm7b5', 'dim7'] },
-  { label: 'C키 3·4화음 전체', keys: ['C'], qualities: ['maj', 'min', 'sus4', 'maj7', 'm7', '7', 'm7b5', 'dim7'] },
-  { label: '주요 4키 (C·F·G·Bb)', keys: ['C', 'F', 'G', 'Bb'], qualities: ['maj', 'min', 'maj7', 'm7', '7'] },
-  { label: '12키 4화음 챌린지', keys: CIRCLE_OF_FIFTHS, qualities: ['maj7', 'm7', '7', 'm7b5'] },
+  { label: '3화음 집중 (선택 키)', keys: ['C'], qualities: ['maj', 'min', 'sus4', 'aug', 'dim'] },
+  { label: '4화음 집중 (선택 키)', keys: ['C'], qualities: ['maj7', 'm7', '7', 'm7b5', 'dim7'] },
+  { label: '3·4화음 전체 (선택 키)', keys: ['C'], qualities: ['maj', 'min', 'sus4', 'maj7', 'm7', '7', 'm7b5', 'dim7'] },
+  { label: '흰건반 7키 (C~B) 3·4화음', keys: WHITE_KEYS, qualities: ['maj', 'min', 'maj7', 'm7', '7'] },
+  { label: '12키 3화음 전체', keys: CIRCLE_OF_FIFTHS, qualities: ['maj', 'min', 'sus4', 'aug', 'dim'] },
+  { label: '12키 4화음 챌린지', keys: CIRCLE_OF_FIFTHS, qualities: ['maj7', 'm7', '7', 'm7b5', 'dim7'] },
   { label: '재즈 텐션 (9·13·add9)', keys: ['C', 'F', 'G', 'D', 'Bb', 'Eb'], qualities: ['maj9', 'm9', '9', '13', 'add9'] },
 ];
 
@@ -41,14 +45,15 @@ interface Question {
 }
 
 function pickNextQuestion(config: DrillConfig, prev?: Question): Question {
-  for (let i = 0; i < 8; i++) {
-    const root = config.keys[Math.floor(Math.random() * config.keys.length)];
+  const safeKeys = config.keys.length > 0 ? config.keys : (['C'] as NoteName[]);
+  for (let i = 0; i < 10; i++) {
+    const root = safeKeys[Math.floor(Math.random() * safeKeys.length)];
     const quality = config.qualities[Math.floor(Math.random() * config.qualities.length)];
     if (!prev || prev.root !== root || prev.quality !== quality) {
       return { root, quality };
     }
   }
-  return { root: config.keys[0], quality: config.qualities[0] };
+  return { root: safeKeys[0], quality: config.qualities[0] };
 }
 
 export const QuizDrillView: React.FC<QuizDrillViewProps> = ({
@@ -84,6 +89,31 @@ export const QuizDrillView: React.FC<QuizDrillViewProps> = ({
   );
   const def = CHORD_DEFINITIONS[question.quality];
   const symbol = getChordSymbol(question.root, question.quality);
+
+  const applyNewConfig = (nextConfig: DrillConfig) => {
+    setConfig(nextConfig);
+    const nextQ = pickNextQuestion(nextConfig);
+    setQuestion(nextQ);
+    setSelectedMidis([]);
+    setShowAnswer(false);
+    setFeedback({ status: 'idle', message: '건반에서 코드의 구성음을 모두 선택해 보세요.' });
+  };
+
+  const handleToggleKeyFilter = (key: NoteName) => {
+    const exists = config.keys.includes(key);
+    let nextKeys: NoteName[];
+    if (exists) {
+      if (config.keys.length === 1) return; // keep at least 1 key selected
+      nextKeys = config.keys.filter((k) => k !== key);
+    } else {
+      nextKeys = [...config.keys, key];
+    }
+    applyNewConfig({ ...config, keys: nextKeys });
+  };
+
+  const handleSetKeyGroup = (keys: NoteName[]) => {
+    applyNewConfig({ ...config, keys });
+  };
 
   const handleToggleKey = useCallback((midi: number) => {
     setSelectedMidis((prev) =>
@@ -141,12 +171,12 @@ export const QuizDrillView: React.FC<QuizDrillViewProps> = ({
   };
 
   const handleSelectPreset = (preset: DrillConfig) => {
-    setConfig(preset);
-    const nextQ = pickNextQuestion(preset);
-    setQuestion(nextQ);
-    setSelectedMidis([]);
-    setShowAnswer(false);
-    setFeedback({ status: 'idle', message: '건반에서 코드의 구성음을 모두 선택해 보세요.' });
+    // For "(선택 키)" presets, preserve the user's currently chosen keys so switching Triad <-> 7th keeps their key!
+    if (preset.label.includes('선택 키')) {
+      applyNewConfig({ ...preset, keys: config.keys.length > 0 ? config.keys : ['C'] });
+    } else {
+      applyNewConfig(preset);
+    }
   };
 
   const accuracy = sessionStats.total > 0 ? Math.round((sessionStats.correct / sessionStats.total) * 100) : 0;
@@ -172,6 +202,57 @@ export const QuizDrillView: React.FC<QuizDrillViewProps> = ({
             </button>
           );
         })}
+      </div>
+
+      {/* Custom 12-Key Filter Bar */}
+      <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="text-xs font-semibold text-amber-300">
+            출제 기준음(Key) 선택 ({config.keys.length}개 선택됨) — 여러 음을 자유롭게 켜고 끌 수 있습니다
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              onClick={() => handleSetKeyGroup(['C'])}
+              className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-slate-200 hover:bg-slate-700"
+            >
+              C만
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSetKeyGroup(WHITE_KEYS)}
+              className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-slate-200 hover:bg-slate-700"
+            >
+              흰건반 7키
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSetKeyGroup(CIRCLE_OF_FIFTHS)}
+              className="rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/25"
+            >
+              12키 전체
+            </button>
+          </div>
+        </div>
+        <div className="mt-2.5 grid grid-cols-6 gap-1.5 sm:grid-cols-12">
+          {CHROMATIC_KEYS.map((k) => {
+            const active = config.keys.includes(k);
+            return (
+              <button
+                key={k}
+                type="button"
+                onClick={() => handleToggleKeyFilter(k)}
+                className={`rounded-lg border py-1.5 text-xs font-bold transition ${
+                  active
+                    ? 'border-amber-400 bg-amber-400 text-slate-950'
+                    : 'border-slate-800 bg-slate-950/70 text-slate-400 hover:border-slate-600 hover:text-slate-200'
+                }`}
+              >
+                {k}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Main Quiz Card */}

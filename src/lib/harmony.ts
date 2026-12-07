@@ -507,6 +507,12 @@ function pitchClassToNoteName(pc: number, preferFlat: boolean): NoteName {
   return preferFlat ? FLAT_NAMES[normalized] : SHARP_NAMES[normalized];
 }
 
+export function transposeNote(note: NoteName, semitones: number, preferFlat?: boolean): NoteName {
+  const pc = (noteNameToPitchClass(note) + semitones + 120) % 12;
+  const useFlat = preferFlat ?? shouldPreferFlat(note);
+  return pitchClassToNoteName(pc, useFlat);
+}
+
 export function getChordSymbol(root: NoteName, quality: ChordQuality, bassNote?: NoteName): string {
   const def = CHORD_DEFINITIONS[quality];
   const base = `${root}${def.symbol}`;

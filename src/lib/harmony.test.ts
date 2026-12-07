@@ -8,6 +8,7 @@ import {
   noteNameToPitchClass,
   parseChordSymbol,
   PROGRESSIONS,
+  transposeNote,
   transposeProgression,
   voiceLeadChord,
 } from './harmony';
@@ -142,5 +143,13 @@ describe('harmony engine', () => {
     expect(parseChordSymbol('Dm9')).toEqual({ root: 'D', quality: 'm9', bassNote: undefined });
     expect(parseChordSymbol('Bb13')).toEqual({ root: 'Bb', quality: '13', bassNote: undefined });
     expect(parseChordSymbol('invalid-xyz')).toBeNull();
+  });
+
+  it('transposes notes accurately with sharp/flat preference', () => {
+    expect(transposeNote('C', 7, false)).toBe('G');
+    expect(transposeNote('C', 5, true)).toBe('F');
+    expect(transposeNote('E', 5, true)).toBe('A');
+    expect(transposeNote('F', 5, true)).toBe('Bb');
+    expect(transposeNote('B', 7, false)).toBe('F#');
   });
 });
